@@ -33,7 +33,7 @@ const isOriginAllowed = (origin) => {
     if (
         /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
         origin === 'https://login-page-team-bulilder.vercel.app' ||
-        origin === 'https://chetandubliya197-creator.github.io'
+        origin === 'https://dev-x-chetan.github.io'
     ) {
         return true;
     }

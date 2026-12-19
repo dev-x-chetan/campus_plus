@@ -2,11 +2,11 @@
 
 > A privacy-first, college-exclusive campus network built for **Indore Institute** students — featuring anonymous global chat, private direct messaging, group chats, societies, and admin moderation.
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-10b981?style=for-the-badge)](https://chetandubliya197-creator.github.io/campus_plus/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-10b981?style=for-the-badge)](https://dev-x-chetan.github.io/campus_plus/)
 [![Backend API](https://img.shields.io/badge/API-Render-46e3b7?style=for-the-badge)](https://campuspulse-jnfo.onrender.com/ping)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 
-**Live App:** https://chetandubliya197-creator.github.io/campus_plus/  
+**Live App:** https://dev-x-chetan.github.io/campus_plus/  
 **API Health Check:** https://campuspulse-jnfo.onrender.com/ping
 
 ---
@@ -66,7 +66,7 @@ campus_plus/
 
 ### 1. Clone the repository
 ```bash
-git clone https://github.com/chetandubliya197-creator/campus_plus.git
+git clone https://github.com/dev-x-chetan/campus_plus.git
 cd campus_plus
 ```
 
