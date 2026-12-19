@@ -24,13 +24,15 @@ const getMyPrivateMessages = async (req, res) => {
 
         // Format to match frontend structure
         const formattedMessages = filteredMessages.map(msg => ({
-            id: msg._id,
-            senderId: msg.senderId,
-            receiverId: msg.receiverId, // IMPORTANT: always include for E2EE key
-            conversationId: msg.senderId.toString() === req.user._id.toString() ? msg.receiverId : msg.senderId,
-            text: msg.text,
-            isEdited: msg.isEdited,
-            read: msg.read,
+            id: msg._id.toString(),
+            senderId: msg.senderId.toString(),
+            receiverId: msg.receiverId.toString(), // IMPORTANT: always include for E2EE key
+            conversationId: msg.senderId.toString() === req.user._id.toString() ? msg.receiverId.toString() : msg.senderId.toString(),
+            text: msg.text || '',
+            attachment: msg.attachment || null,
+            replyToId: msg.replyToId ? msg.replyToId.toString() : null,
+            isEdited: Boolean(msg.isEdited),
+            read: Boolean(msg.read),
             timestamp: new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }));
 

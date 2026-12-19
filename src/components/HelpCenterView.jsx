@@ -17,7 +17,7 @@ const FAQS = [
   },
   {
     question: 'Can I change my anonymous username?',
-    answer: 'Currently, anonymous usernames are auto-generated to maintain privacy and cannot be manually changed. You can, however, update your public display name in Settings.'
+    answer: 'Currently, anonymous usernames are auto-generated to maintain privacy and cannot be manually changed. You can, however, update your display name, bio, branch, year, and avatar from the Profile page.'
   },
   {
     question: 'How does anonymity work in Global Chat?',

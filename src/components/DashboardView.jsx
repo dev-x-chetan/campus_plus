@@ -1,13 +1,14 @@
 import React, { useContext } from 'react';
 import { AppContext } from '../context/AppContext';
-import { Heart, MessageCircle, Share2, MoreHorizontal } from 'lucide-react';
-
-
+import { API_BASE_URL } from '../config';
+import { Heart, MessageCircle, Send } from 'lucide-react';
 
 export default function DashboardView() {
-  const { currentUser, posts, setPosts, createPost } = useContext(AppContext);
+  const { currentUser, posts, setPosts, createPost, togglePostLike, addPostComment, showToast } = useContext(AppContext);
   const [newPostText, setNewPostText] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [openCommentsPostId, setOpenCommentsPostId] = React.useState(null);
+  const [commentText, setCommentText] = React.useState('');
 
   const handlePostSubmit = async (e) => {
       e.preventDefault();
@@ -21,21 +22,32 @@ export default function DashboardView() {
       setIsSubmitting(false);
   };
 
-  const API_BASE_URL = 'https://campuspulse-jnfo.onrender.com';
   const handleDeletePost = async (postId) => {
       if (!window.confirm("Are you sure you want to delete this post?")) return;
       try {
           const res = await fetch(`${API_BASE_URL}/api/posts/${postId}`, {
               method: 'DELETE',
-              headers: { Authorization: `Bearer ${currentUser.token}` }
+              headers: { Authorization: `Bearer ${currentUser.token}` },
+              credentials: 'include'
           });
           if (res.ok) {
-              // Remove from state directly — no page reload needed
               setPosts(prev => prev.filter(p => p.id !== postId));
+              showToast('Post deleted', 'success');
+          } else {
+              const err = await res.json().catch(() => ({}));
+              showToast(err.message || 'Failed to delete post', 'error');
           }
       } catch(e) {
           console.error(e);
+          showToast('Network error deleting post', 'error');
       }
+  };
+
+  const handleCommentSubmit = async (e, postId) => {
+      e.preventDefault();
+      if (!commentText.trim()) return;
+      const ok = await addPostComment(postId, commentText);
+      if (ok) setCommentText('');
   };
 
   return (
@@ -105,15 +117,63 @@ export default function DashboardView() {
                         </p>
 
                         <div className="flex items-center gap-6 pt-4 border-t border-zinc-100">
-                            <button className="flex items-center gap-2 text-zinc-500 hover:text-emerald-600 transition-colors group">
-                                <Heart className="w-4 h-4 group-hover:fill-emerald-100" />
+                            <button
+                                onClick={() => togglePostLike(post.id)}
+                                className={`flex items-center gap-2 transition-colors group ${
+                                    post.likes?.includes(currentUser?.id)
+                                        ? 'text-emerald-600'
+                                        : 'text-zinc-500 hover:text-emerald-600'
+                                }`}
+                            >
+                                <Heart className={`w-4 h-4 ${post.likes?.includes(currentUser?.id) ? 'fill-emerald-500 text-emerald-500' : 'group-hover:fill-emerald-100'}`} />
                                 <span className="text-xs font-bold">{post.likes?.length || 0}</span>
                             </button>
-                            <button className="flex items-center gap-2 text-zinc-500 hover:text-emerald-600 transition-colors group">
+                            <button
+                                onClick={() => setOpenCommentsPostId(openCommentsPostId === post.id ? null : post.id)}
+                                className={`flex items-center gap-2 transition-colors group ${
+                                    openCommentsPostId === post.id ? 'text-emerald-600' : 'text-zinc-500 hover:text-emerald-600'
+                                }`}
+                            >
                                 <MessageCircle className="w-4 h-4 group-hover:fill-emerald-100" />
                                 <span className="text-xs font-bold">{post.comments?.length || 0}</span>
                             </button>
                         </div>
+
+                        {openCommentsPostId === post.id && (
+                            <div className="mt-4 pt-4 border-t border-zinc-100 space-y-3">
+                                {(post.comments || []).length === 0 ? (
+                                    <p className="text-xs text-zinc-400 font-medium">No comments yet. Be the first!</p>
+                                ) : (
+                                    <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                                        {post.comments.map(c => (
+                                            <div key={c.id} className="flex items-start gap-2.5 bg-zinc-50 rounded-2xl p-3">
+                                                <img src={c.avatar} alt={c.author} className="w-7 h-7 rounded-full border border-zinc-200 bg-white shrink-0" />
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-bold text-zinc-900">{c.author}</p>
+                                                    <p className="text-xs text-zinc-700 mt-0.5 break-words">{c.text}</p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                                <form onSubmit={(e) => handleCommentSubmit(e, post.id)} className="flex items-center gap-2">
+                                    <input
+                                        type="text"
+                                        value={commentText}
+                                        onChange={(e) => setCommentText(e.target.value)}
+                                        placeholder="Write a comment..."
+                                        className="flex-1 bg-zinc-50 border border-zinc-200 rounded-full px-4 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={!commentText.trim()}
+                                        className="p-2 rounded-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white transition-colors"
+                                    >
+                                        <Send className="w-3.5 h-3.5" />
+                                    </button>
+                                </form>
+                            </div>
+                        )}
                     </div>
                 ))
             )}

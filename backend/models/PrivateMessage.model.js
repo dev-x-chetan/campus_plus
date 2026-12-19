@@ -15,6 +15,15 @@ const privateMessageSchema = new mongoose.Schema({
         type: String,
         trim: true
     },
+    attachment: {
+        type: Object,
+        default: null
+    },
+    replyToId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'PrivateMessage',
+        default: null
+    },
     read: {
         type: Boolean,
         default: false

@@ -1,11 +1,10 @@
 import CryptoJS from 'crypto-js';
 
-// Generate a deterministic shared key based on the two user IDs involved
-// This ensures that only these two users can encrypt/decrypt their chat messages
+// NOTE: Symmetric obfuscation key derived from sorted conversation participant IDs.
+// Kept deterministic for backwards compatibility with existing messages in MongoDB.
+// This hides plaintext at rest from casual DB inspection, NOT true zero-knowledge E2EE.
 const generateConversationKey = (userId1, userId2) => {
-  // Sort IDs to ensure the key is the same regardless of who sends the message
   const sortedIds = [String(userId1), String(userId2)].sort();
-  // We use a base salt + the sorted IDs to create a unique chat secret
   return `CP_SECRET_${sortedIds[0]}_${sortedIds[1]}`;
 };
 

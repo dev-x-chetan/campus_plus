@@ -63,18 +63,18 @@ const getPosts = async (req, res) => {
 
             return {
                 id: post._id.toString(),
-                author: post.author.role === 'admin' ? 'Team CampusPulse' : post.author.name,
-                authorId: post.author._id.toString(),
-                role: post.author.role === 'admin' ? 'Founder' : `${post.author.branch}, ${post.author.year}`,
-                avatar: post.author.avatar,
+                author: post.author ? (post.author.role === 'admin' ? 'Team CampusPulse' : post.author.name) : 'Deleted User',
+                authorId: post.author ? post.author._id.toString() : null,
+                role: post.author ? (post.author.role === 'admin' ? 'Founder' : `${post.author.branch}, ${post.author.year}`) : 'Former Student',
+                avatar: post.author?.avatar || '',
                 content: post.content,
                 time: timeStr,
                 createdAt: post.createdAt,
-                likes: post.likes.map(id => id.toString()),
-                comments: post.comments.map(c => ({
+                likes: (post.likes || []).map(id => id.toString()),
+                comments: (post.comments || []).map(c => ({
                     id: c._id.toString(),
-                    author: c.author.name,
-                    avatar: c.author.avatar,
+                    author: c.author?.name || 'Deleted User',
+                    avatar: c.author?.avatar || '',
                     text: c.text,
                     createdAt: c.createdAt
                 }))
@@ -98,7 +98,7 @@ const toggleLike = async (req, res) => {
             return res.status(404).json({ message: 'Post not found' });
         }
 
-        const index = post.likes.indexOf(req.user._id);
+        const index = post.likes.findIndex(id => id.toString() === req.user._id.toString());
         if (index > -1) {
             post.likes.splice(index, 1);
         } else {
@@ -136,9 +136,45 @@ const deletePost = async (req, res) => {
     }
 };
 
+// @desc    Add a comment to a post
+// @route   POST /api/posts/:id/comment
+// @access  Private
+const addComment = async (req, res) => {
+    try {
+        const { text } = req.body;
+        if (!text || !text.trim()) {
+            return res.status(400).json({ message: 'Comment text is required' });
+        }
+
+        const post = await Post.findById(req.params.id);
+        if (!post) {
+            return res.status(404).json({ message: 'Post not found' });
+        }
+
+        post.comments.push({
+            author: req.user._id,
+            text: text.trim()
+        });
+        await post.save();
+
+        const added = post.comments[post.comments.length - 1];
+        res.status(201).json({
+            id: added._id.toString(),
+            author: req.user.name,
+            avatar: req.user.avatar,
+            text: added.text,
+            createdAt: added.createdAt
+        });
+    } catch (error) {
+        console.error('Error adding comment:', error);
+        res.status(500).json({ message: 'Server error adding comment' });
+    }
+};
+
 module.exports = {
     createPost,
     getPosts,
     toggleLike,
+    addComment,
     deletePost
 };

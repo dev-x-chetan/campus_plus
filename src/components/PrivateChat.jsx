@@ -1,13 +1,17 @@
 import React, { useContext, useState, useRef, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
-import { Send, User, Paperclip, X, FileText, ArrowLeft, MoreVertical, Flag, Ban, Search, Phone, Video, Smile, MessageSquareText, Reply, Edit2, Trash2, ChevronDown, Check } from 'lucide-react';
+import { Send, Paperclip, X, FileText, ArrowLeft, MoreVertical, Flag, Ban, Search, Smile, MessageSquareText, Reply, Edit2, Trash2, ChevronDown, Check } from 'lucide-react';
+
+const QUICK_EMOJIS = ['😀', '😂', '❤️', '🔥', '👍', '🎉', '🙏', '😎', '🤔', '😭', '👏', '✨'];
 
 export default function PrivateChat() {
-  const { currentUser, students, privateMessages, sendPrivateMessage, editPrivateMessage, deletePrivateMessage, reportUser, blockUser, markPrivateConversationAsRead, groups, groupMessages, sendGroupMessage, leaveGroup, deleteGroup } = useContext(AppContext);
+  const { currentUser, students, privateMessages, sendPrivateMessage, editPrivateMessage, deletePrivateMessage, reportUser, blockUser, markPrivateConversationAsRead, groups, groupMessages, sendGroupMessage, editGroupMessage, deleteGroupMessage, fetchGroupMessages, leaveGroup, deleteGroup, uploadImage, showToast } = useContext(AppContext);
   const [activeChat, setActiveChat] = useState(null); 
   const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [attachment, setAttachment] = useState(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState(null);
   
@@ -66,11 +70,11 @@ export default function PrivateChat() {
     } else {
       setUnreadCount(prev => prev + 1);
     }
-  }, [privateMessages.length, activeChat]);
+  }, [privateMessages.length, groupMessages.length, activeChat]);
 
   // If the active chat gets blocked or suspended, clear the active chat
   useEffect(() => {
-    if (activeChat) {
+    if (activeChat && activeChat.chatType === 'private') {
         const isBlocked = currentUser.blockedUsers?.includes(activeChat.id);
         const updatedStudent = students.find(s => s.id === activeChat.id);
         if (isBlocked || updatedStudent?.isSuspended) {
@@ -79,38 +83,48 @@ export default function PrivateChat() {
     }
   }, [currentUser.blockedUsers, students, activeChat]);
 
-  // Mark messages as read when a chat is open
+  // Mark private messages as read OR fetch group history when opening a chat
   useEffect(() => {
-    if (activeChat) {
+    if (!activeChat) return;
+    if (activeChat.chatType === 'group') {
+      fetchGroupMessages(activeChat.id);
+    } else {
       markPrivateConversationAsRead(activeChat.id);
     }
-  }, [activeChat, privateMessages.length]);
+  }, [activeChat?.id, activeChat?.chatType, privateMessages.length]);
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      e.target.value = '';
 
-      const isImage = file.type.startsWith('image/');
-      const mockAttachment = {
-          type: isImage ? 'image' : 'file',
-          name: file.name,
-          url: isImage ? URL.createObjectURL(file) : null
-      };
+      if (!file.type.startsWith('image/')) {
+          showToast('Only image files (JPG, PNG, GIF, WebP) are supported for upload.', 'error');
+          return;
+      }
 
-      setAttachment(mockAttachment);
-      e.target.value = ''; 
+      setIsUploading(true);
+      const url = await uploadImage(file);
+      if (url) {
+          setAttachment({ type: 'image', name: file.name, url });
+      }
+      setIsUploading(false);
   };
 
   const handleSend = (e) => {
     e.preventDefault();
-    if ((!inputText.trim() && !attachment) || !activeChat) return;
+    if ((!inputText.trim() && !attachment) || !activeChat || isUploading) return;
 
     if (editingMsg) {
-      editPrivateMessage(editingMsg.id, inputText.trim());
+      if (activeChat.chatType === 'group') {
+        editGroupMessage(editingMsg.id, inputText.trim());
+      } else {
+        editPrivateMessage(editingMsg.id, inputText.trim());
+      }
       setEditingMsg(null);
     } else {
       if (activeChat.chatType === 'group') {
-        sendGroupMessage(activeChat.id, inputText.trim());
+        sendGroupMessage(activeChat.id, inputText.trim(), attachment, replyingTo?.id || null);
       } else {
         sendPrivateMessage(activeChat.id, inputText.trim(), attachment, replyingTo?.id || null);
       }
@@ -119,6 +133,7 @@ export default function PrivateChat() {
     setInputText('');
     setAttachment(null);
     setReplyingTo(null);
+    setShowEmojiPicker(false);
     if (textareaRef.current) {
         textareaRef.current.style.height = 'auto';
     }
@@ -190,7 +205,7 @@ export default function PrivateChat() {
                 <div className="flex flex-col">
                     {allConversations.map(convo => {
                         const latestMsg = getLatestMessage(convo);
-                        const isUnread = latestMsg && latestMsg.senderId !== currentUser.id && !latestMsg.read;
+                        const isUnread = convo.chatType === 'private' && latestMsg && latestMsg.senderId !== currentUser.id && !latestMsg.read;
 
                         return (
                         <button
@@ -259,17 +274,11 @@ export default function PrivateChat() {
                         <p className="text-[12px] text-zinc-500 font-medium">
                             {activeChat.chatType === 'group' 
                                 ? `${activeChat.members?.length || 0} Members`
-                                : 'Active now'}
+                                : (activeChat.isOnline ? 'Online' : 'Offline')}
                         </p>
                     </div>
 
                     <div className="flex items-center gap-1 sm:gap-2">
-                        <button className="p-2 text-zinc-400 hover:text-zinc-700 transition-colors hidden sm:block">
-                            <Phone className="w-5 h-5" />
-                        </button>
-                        <button className="p-2 text-zinc-400 hover:text-zinc-700 transition-colors hidden sm:block">
-                            <Video className="w-5 h-5" />
-                        </button>
 
                         <div className="relative ml-2">
                             <button 
@@ -349,9 +358,6 @@ export default function PrivateChat() {
                         </div>
                     ) : (
                         <>
-                            <div className="flex justify-center my-4">
-                                <span className="bg-zinc-100 text-zinc-500 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">Today, 9:30 AM</span>
-                            </div>
                             {currentConversation.map((msg) => {
                                 const isMe = msg.senderId === currentUser.id;
                                 const sender = students.find(s => s.id === (msg.senderId?._id || msg.senderId)) || msg.senderInfo;
@@ -427,7 +433,15 @@ export default function PrivateChat() {
                                                                 <Edit2 className="w-3.5 h-3.5" />
                                                             </button>
                                                             <button 
-                                                                onClick={(e) => { e.stopPropagation(); deletePrivateMessage(msg.id); setActiveMenu(null); }}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    if (activeChat.chatType === 'group') {
+                                                                        deleteGroupMessage(msg.id);
+                                                                    } else {
+                                                                        deletePrivateMessage(msg.id);
+                                                                    }
+                                                                    setActiveMenu(null);
+                                                                }}
                                                                 className="p-1.5 hover:bg-rose-50 rounded-full text-zinc-400 hover:text-rose-600 transition-colors"
                                                                 title="Delete"
                                                             >
@@ -438,7 +452,7 @@ export default function PrivateChat() {
                                                 </div>
                                             </div>
                                             <span className="text-[10px] mt-1.5 font-semibold text-zinc-400 mx-1">
-                                                {msg.timestamp} {isMe && '• Read'}
+                                                {msg.timestamp} {isMe && activeChat.chatType === 'private' && (msg.read ? '• Read' : '• Sent')}
                                             </span>
                                         </div>
                                     </div>
@@ -524,21 +538,41 @@ export default function PrivateChat() {
 
                     <form
                         onSubmit={handleSend}
-                        className="flex items-center gap-2 bg-white border border-zinc-300 rounded-full p-1 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all shadow-sm"
+                        className="relative flex items-center gap-2 bg-white border border-zinc-300 rounded-full p-1 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all shadow-sm"
                     >
                         <button
                             type="button"
+                            onClick={() => setShowEmojiPicker(prev => !prev)}
                             className="p-2.5 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-600 transition-colors flex-shrink-0 ml-1"
+                            aria-label="Insert emoji"
                         >
                             <Smile className="w-5 h-5" />
                         </button>
+                        {showEmojiPicker && (
+                          <div className="absolute left-0 bottom-14 bg-white border border-zinc-200 rounded-2xl shadow-xl p-2 grid grid-cols-6 gap-1 z-30">
+                            {QUICK_EMOJIS.map(emoji => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => {
+                                  setInputText(prev => prev + emoji);
+                                  setShowEmojiPicker(false);
+                                  textareaRef.current?.focus();
+                                }}
+                                className="p-1.5 text-lg hover:bg-zinc-100 rounded-lg transition-colors"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         
                         <input 
                             type="file" 
                             ref={fileInputRef} 
                             onChange={handleFileSelect}
                             className="hidden" 
-                            accept="image/*,.pdf,.doc,.docx"
+                            accept="image/jpeg,image/png,image/gif,image/webp"
                         />
                         <button
                             type="button"
@@ -561,10 +595,10 @@ export default function PrivateChat() {
                         </div>
                         <button
                             type="submit"
-                            disabled={!inputText.trim() && !attachment}
+                            disabled={(!inputText.trim() && !attachment) || isUploading}
                             className="p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 disabled:hover:bg-emerald-500 text-white transition-colors flex-shrink-0 mr-1 self-end mb-1"
                         >
-                            {editingMsg ? <Check className="w-4 h-4" /> : <Send className="w-4 h-4 -ml-0.5" />}
+                            {isUploading ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin block" /> : editingMsg ? <Check className="w-4 h-4" /> : <Send className="w-4 h-4 -ml-0.5" />}
                         </button>
                     </form>
                 </div>

@@ -3,14 +3,15 @@ import { AppContext } from '../context/AppContext';
 import { Paperclip, X, Image as ImageIcon, FileText, Send, Smile, MoreVertical, Flag, Ban, Reply, Edit2, Trash2, ChevronDown, Check } from 'lucide-react';
 
 export default function GlobalChat() {
-  const { currentUser, students, globalMessages, onlineUsersCount, sendGlobalMessage, editGlobalMessage, deleteGlobalMessage, addReactionToMessage, reportUser, blockUser } = useContext(AppContext);
+  const { currentUser, students, globalMessages, onlineUsersCount, sendGlobalMessage, editGlobalMessage, deleteGlobalMessage, addReactionToMessage, reportUser, blockUser, uploadImage, showToast } = useContext(AppContext);
   const [inputText, setInputText] = useState('');
   const [attachment, setAttachment] = useState(null); 
   const [activeMenu, setActiveMenu] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   
-  const API_BASE_URL = 'https://campuspulse-jnfo.onrender.com';
+  const QUICK_EMOJIS = ['😀', '😂', '❤️', '🔥', '👍', '🎉', '🙏', '😎', '🤔', '😭', '👏', '✨'];
   
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMsg, setEditingMsg] = useState(null);
@@ -43,7 +44,7 @@ export default function GlobalChat() {
     }
   }, [globalMessages.length]);
 
-  const getSenderInfo = (senderId) => {
+  const getSenderInfo = (senderId, fallbackInfo = null) => {
     const currentId = currentUser.id || currentUser._id;
     if (senderId === currentId) {
       return {
@@ -56,14 +57,20 @@ export default function GlobalChat() {
 
     const sender = students.find((s) => s.id === senderId);
     if (!sender) {
-      return { displayName: 'Unknown User', avatar: null, isAnon: true, isMe: false };
+      const anonName = fallbackInfo?.anonUsername || 'Unknown User';
+      return {
+        displayName: anonName,
+        avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(anonName)}`,
+        isAnon: true,
+        isMe: false,
+      };
     }
 
     const isConnected = sender.connectionStatus === 'connected';
 
     return {
       displayName: isConnected ? sender.name : sender.anonUsername,
-      avatar: isConnected ? sender.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${sender.anonUsername}`,
+      avatar: isConnected ? sender.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(sender.anonUsername || sender.id)}`,
       isAnon: !isConnected,
       isMe: false,
       connectionStatus: sender.connectionStatus,
@@ -75,34 +82,17 @@ export default function GlobalChat() {
       if (!file) return;
       e.target.value = '';
 
-      const isImage = file.type.startsWith('image/');
-      if (!isImage) {
-          setAttachment({ type: 'file', name: file.name, url: null });
+      if (!file.type.startsWith('image/')) {
+          showToast('Only image files (JPG, PNG, GIF, WebP) are supported for upload.', 'error');
           return;
       }
 
-      // Upload to Cloudinary via backend
       setIsUploading(true);
-      try {
-          const formData = new FormData();
-          formData.append('image', file);
-          const res = await fetch(`${API_BASE_URL}/api/upload`, {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${currentUser.token}` },
-              body: formData
-          });
-          if (res.ok) {
-              const data = await res.json();
-              setAttachment({ type: 'image', name: file.name, url: data.url });
-          } else {
-              alert('Image upload failed. Try again.');
-          }
-      } catch (err) {
-          console.error('Upload error:', err);
-          alert('Network error while uploading.');
-      } finally {
-          setIsUploading(false);
+      const url = await uploadImage(file);
+      if (url) {
+          setAttachment({ type: 'image', name: file.name, url });
       }
+      setIsUploading(false);
   };
 
   const handleSend = (e) => {
@@ -192,11 +182,11 @@ export default function GlobalChat() {
         )}
 
         {visibleMessages.map((msg) => {
-          const sender = getSenderInfo(msg.senderId);
+          const sender = getSenderInfo(msg.senderId, msg.senderInfo);
           const isMe = sender.isMe;
           const isMenuOpen = activeMenu === msg.id;
-          const repliedMsg = msg.replyToId ? globalMessages.find(m => m.id === msg.replyToId) : null;
-          const repliedSender = repliedMsg ? getSenderInfo(repliedMsg.senderId) : null;
+          const repliedMsg = msg.replyToId ? visibleMessages.find(m => m.id === msg.replyToId) : null;
+          const repliedSender = repliedMsg ? getSenderInfo(repliedMsg.senderId, repliedMsg.senderInfo) : null;
 
           return (
             <div
@@ -459,7 +449,7 @@ export default function GlobalChat() {
             ref={fileInputRef} 
             onChange={handleFileSelect}
             className="hidden" 
-            accept="image/*,.pdf,.doc,.docx"
+            accept="image/jpeg,image/png,image/gif,image/webp"
           />
 
           <div className="flex-1 relative flex items-end">
@@ -472,9 +462,32 @@ export default function GlobalChat() {
               rows={1}
               className="w-full bg-zinc-50 border border-zinc-200 rounded-2xl pl-5 pr-12 py-3.5 text-[15px] text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all shadow-inner resize-none min-h-[50px] max-h-[120px]"
             />
-            <button type="button" className="absolute right-4 bottom-3.5 text-zinc-400 hover:text-zinc-600 transition-colors">
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker(prev => !prev)}
+              className="absolute right-4 bottom-3.5 text-zinc-400 hover:text-zinc-600 transition-colors"
+              aria-label="Insert emoji"
+            >
               <Smile className="w-5 h-5" />
             </button>
+            {showEmojiPicker && (
+              <div className="absolute right-0 bottom-14 bg-white border border-zinc-200 rounded-2xl shadow-xl p-2 grid grid-cols-6 gap-1 z-30">
+                {QUICK_EMOJIS.map(emoji => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      setInputText(prev => prev + emoji);
+                      setShowEmojiPicker(false);
+                      textareaRef.current?.focus();
+                    }}
+                    className="p-1.5 text-lg hover:bg-zinc-100 rounded-lg transition-colors"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <button

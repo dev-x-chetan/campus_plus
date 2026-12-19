@@ -3,7 +3,7 @@ import { AppContext } from '../context/AppContext';
 import { ArrowRight, BookOpen, GraduationCap, Sparkles } from 'lucide-react';
 
 export default function OnboardingModal() {
-  const { currentUser, completeOnboarding } = useContext(AppContext);
+  const { currentUser, completeOnboarding, showToast } = useContext(AppContext);
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
     username: '',
@@ -85,8 +85,8 @@ export default function OnboardingModal() {
       setStep(2);
       return;
     }
-    if (step === 2 && !formData.branch) {
-      alert("Please enter your branch to continue.");
+    if (step === 2 && !formData.branch.trim()) {
+      showToast("Please enter your branch to continue.", "error");
       return;
     }
     setStep(3);

@@ -12,19 +12,19 @@ const getGlobalMessages = async (req, res) => {
             .populate('senderId', 'name anonUsername avatar isOnline')
             .lean();
 
-        // Reverse to get oldest first for chat flow
+        // Reverse to get oldest first for chat flow (null-safe for deleted senders)
         const formattedMessages = messages.reverse().map(msg => ({
             id: msg._id.toString(),
-            senderId: msg.senderId._id.toString(),
-            senderInfo: msg.senderId, // for frontend easy access
-            text: msg.text,
-            attachment: msg.attachment,
+            senderId: msg.senderId ? msg.senderId._id.toString() : null,
+            senderInfo: msg.senderId || { name: 'Deleted User', anonUsername: 'deleted', avatar: '', isOnline: false },
+            text: msg.text || '',
+            attachment: msg.attachment || null,
             replyToId: msg.replyToId ? msg.replyToId.toString() : null,
-            isEdited: msg.isEdited,
+            isEdited: Boolean(msg.isEdited),
             timestamp: new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            reactions: msg.reactions.map(r => ({
+            reactions: (msg.reactions || []).map(r => ({
                 emoji: r.emoji,
-                userId: r.userId.toString()
+                userId: r.userId ? r.userId.toString() : null
             }))
         }));
 

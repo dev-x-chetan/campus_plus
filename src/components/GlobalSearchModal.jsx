@@ -24,19 +24,25 @@ export default function GlobalSearchModal({ isOpen, onClose }) {
 
   const lowerQuery = query.toLowerCase();
 
-  const studentResults = query ? students.filter(s => 
-    s.name.toLowerCase().includes(lowerQuery) || 
-    s.anonUsername.toLowerCase().includes(lowerQuery) ||
-    s.interests.some(i => i.toLowerCase().includes(lowerQuery))
-  ).slice(0, 3) : [];
+  const studentResults = query ? students.filter(s => {
+    const isConnected = s.connectionStatus === 'connected';
+    return (
+      (s.anonUsername || '').toLowerCase().includes(lowerQuery) ||
+      (s.branch || '').toLowerCase().includes(lowerQuery) ||
+      (isConnected && (
+        (s.name || '').toLowerCase().includes(lowerQuery) ||
+        (s.interests || []).some(i => (i || '').toLowerCase().includes(lowerQuery))
+      ))
+    );
+  }).slice(0, 3) : [];
 
   const societyResults = query ? societies.filter(s => 
-    s.name.toLowerCase().includes(lowerQuery) || 
-    s.description.toLowerCase().includes(lowerQuery)
+    (s.name || '').toLowerCase().includes(lowerQuery) || 
+    (s.description || '').toLowerCase().includes(lowerQuery)
   ).slice(0, 2) : [];
 
   const messageResults = query ? globalMessages.filter(m => 
-    m.text.toLowerCase().includes(lowerQuery)
+    (m.text || '').toLowerCase().includes(lowerQuery)
   ).slice(0, 2) : [];
 
   const hasResults = studentResults.length > 0 || societyResults.length > 0 || messageResults.length > 0;

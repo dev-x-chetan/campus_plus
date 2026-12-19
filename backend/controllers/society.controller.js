@@ -15,7 +15,7 @@ const getSocieties = async (req, res) => {
                 description: soc.description,
                 icon: soc.icon,
                 membersCount: soc.members.length,
-                joined: soc.members.includes(req.user._id)
+                joined: soc.members.some(id => id.toString() === req.user._id.toString())
             };
         });
 
@@ -36,7 +36,7 @@ const toggleJoinSociety = async (req, res) => {
             return res.status(404).json({ message: 'Society not found' });
         }
 
-        const memberIndex = society.members.indexOf(req.user._id);
+        const memberIndex = society.members.findIndex(id => id.toString() === req.user._id.toString());
         let joined = false;
 
         if (memberIndex > -1) {

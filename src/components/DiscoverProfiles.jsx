@@ -1,6 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../context/AppContext';
-import { MoreVertical, Flag, Ban } from 'lucide-react';
+import { MoreVertical, Flag, Ban, X } from 'lucide-react';
 
 const STATUS_CONFIG = {
   not_connected: {
@@ -11,6 +11,10 @@ const STATUS_CONFIG = {
     label: 'Pending…',
     style: 'bg-amber-50 border-amber-200 text-amber-700 cursor-default shadow-sm font-bold',
   },
+  pending_sent: {
+    label: 'Pending…',
+    style: 'bg-amber-50 border-amber-200 text-amber-700 cursor-default shadow-sm font-bold',
+  },
   connected: {
     label: 'Connected ✓',
     style: 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold shadow-sm',
@@ -18,7 +22,7 @@ const STATUS_CONFIG = {
 };
 
 export default function DiscoverProfiles() {
-  const { currentUser, students, sendConnectRequest, reportUser, blockUser, notifications, acceptConnectRequest, rejectConnectRequest, groups, createGroup } = useContext(AppContext);
+  const { currentUser, students, sendConnectRequest, reportUser, blockUser, notifications, acceptConnectRequest, rejectConnectRequest, groups, createGroup, setActiveTab } = useContext(AppContext);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterBranch, setFilterBranch] = useState('All');
@@ -44,10 +48,10 @@ export default function DiscoverProfiles() {
 
     const matchesSearch =
       query === '' ||
-      student.anonUsername.toLowerCase().includes(query) ||
+      (student.anonUsername || '').toLowerCase().includes(query) ||
       (isConnected &&
-        (student.name.toLowerCase().includes(query) ||
-          student.interests.some((i) => i.toLowerCase().includes(query))));
+        ((student.name || '').toLowerCase().includes(query) ||
+          (student.interests || []).some((i) => (i || '').toLowerCase().includes(query))));
 
     const matchesBranch = filterBranch === 'All' || student.branch === filterBranch;
     return matchesSearch && matchesBranch;
@@ -140,8 +144,11 @@ export default function DiscoverProfiles() {
                                 <h3 className="font-black text-lg text-zinc-900">{group.name}</h3>
                                 <p className="text-xs font-bold text-zinc-500">{group.members?.length} Members</p>
                                 <p className="text-xs text-zinc-400">Created by {group.createdBy === currentUser.id ? 'You' : 'Someone else'}</p>
-                                <button className="mt-2 w-full py-2 bg-zinc-100 text-zinc-700 font-bold rounded-xl text-sm">
-                                    Check PrivateChat Sidebar
+                                <button
+                                  onClick={() => setActiveTab('messages')}
+                                  className="mt-2 w-full py-2 bg-zinc-950 hover:bg-zinc-800 text-white font-bold rounded-xl text-sm transition-colors"
+                                >
+                                    Open Group Chat
                                 </button>
                             </div>
                         ))}
@@ -159,11 +166,14 @@ export default function DiscoverProfiles() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredStudents.map((student) => {
               const isConnected = student.connectionStatus === 'connected';
-              const hasReceivedRequest = !isConnected && notifications?.some(n => 
-                n.type === 'connection_request' && n.senderId === student.id
+              const hasReceivedRequest = !isConnected && (
+                student.connectionStatus === 'pending_received' ||
+                (student.connectionStatus === 'pending' && notifications?.some(n => n.type === 'connection_request' && n.senderId === student.id))
               );
-              const isPending = student.connectionStatus === 'pending' && !hasReceivedRequest;
-              const statusCfg = STATUS_CONFIG[hasReceivedRequest ? 'not_connected' : student.connectionStatus];
+              const isPending = !isConnected && !hasReceivedRequest && (
+                student.connectionStatus === 'pending_sent' || student.connectionStatus === 'pending'
+              );
+              const statusCfg = STATUS_CONFIG[hasReceivedRequest ? 'not_connected' : (STATUS_CONFIG[student.connectionStatus] ? student.connectionStatus : 'not_connected')];
               const isMenuOpen = activeMenu === student.id;
 
               return (
@@ -318,8 +328,9 @@ export default function DiscoverProfiles() {
                             setSelectedMembers([]);
                         }}
                         className="p-2 bg-white hover:bg-zinc-100 rounded-full text-zinc-500 transition-colors shadow-sm"
+                        aria-label="Close modal"
                     >
-                        <Ban className="w-5 h-5" />
+                        <X className="w-5 h-5" />
                     </button>
                 </div>
                 

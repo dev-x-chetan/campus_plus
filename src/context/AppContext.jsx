@@ -2,6 +2,7 @@ import React, { createContext, useState, useCallback, useEffect, useRef } from '
 import { io } from 'socket.io-client';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { encryptMessage, decryptMessage } from '../utils/encryption';
+import { API_BASE_URL, COLLEGE_EMAIL_REGEX } from '../config';
 
 export const AppContext = createContext();
 
@@ -9,17 +10,11 @@ export function AppProvider({ children }) {
   const [localUser, setCurrentUser] = useLocalStorage('cp_user', null);
   
   const currentUser = React.useMemo(() => {
-    let user = localUser ? { ...localUser } : null;
-
-    // Secret VIP Admin Override for Hemant
-    if (user && user.email === 'hemant.deslecse2025@indoreinstitute.com') {
-      user.role = 'admin';
+    if (!localUser) return null;
+    if (localUser.role === 'admin' && !localUser.isDummy) {
+      return { ...localUser, username: 'TEAMMANAGEMENT', anonUsername: 'TEAMMANAGEMENT' };
     }
-
-    if (user && user.role === 'admin' && !user.isDummy) {
-      return { ...user, username: 'TEAMMANAGEMENT', anonUsername: 'TEAMMANAGEMENT' };
-    }
-    return user;
+    return localUser;
   }, [localUser]);
 
   const [students, setStudents] = useState([]);
@@ -60,93 +55,140 @@ export function AppProvider({ children }) {
   }, []);
 
   const unreadPrivateCount = privateMessages.filter(
-    m => m.senderId !== currentUser?.id && !m.read
+    m => String(m.senderId) !== String(currentUser?.id) && !m.read
   ).length;
 
-  const API_BASE_URL = 'https://campuspulse-jnfo.onrender.com';
+  const isLiveSession = Boolean(currentUser?.token && !currentUser?.isDummy);
+
+  const authHeaders = useCallback((extra = {}) => ({
+    ...extra,
+    Authorization: `Bearer ${currentUser?.token}`
+  }), [currentUser?.token]);
+
+  const uploadImage = useCallback(async (file) => {
+    if (!isLiveSession) {
+      showToast('Image upload is disabled in sandbox mode.', 'error');
+      return null;
+    }
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await fetch(`${API_BASE_URL}/api/upload`, {
+        method: 'POST',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: formData
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.message || 'Image upload failed.', 'error');
+        return null;
+      }
+      const data = await res.json();
+      return data.url;
+    } catch (err) {
+      console.error('Upload error:', err);
+      showToast('Network error while uploading image.', 'error');
+      return null;
+    }
+  }, [isLiveSession, authHeaders, showToast]);
 
   const fetchStudents = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/users`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) setStudents(await res.json());
     } catch (e) {
       console.error('Error fetching students', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const fetchNotifications = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/users/notifications`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) setNotifications(await res.json());
     } catch (e) {
       console.error('Error fetching notifications', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const fetchGlobalMessages = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/chat/global`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) setGlobalMessages(await res.json());
     } catch (e) {
       console.error('Error fetching chat', e);
     }
-  }, [currentUser?.token]);
-
-  const processMessage = (msg) => {
-    if (!currentUser) return msg;
-    // Use senderId + receiverId directly (now always available) for reliable E2EE decryption
-    const senderId = String(msg.senderId?._id || msg.senderId);
-    const receiverId = String(msg.receiverId?._id || msg.receiverId);
-    return { ...msg, text: decryptMessage(msg.text, senderId, receiverId) };
-  };
+  }, [isLiveSession, authHeaders]);
 
   const fetchPrivateMessages = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/private-chat`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) {
         const rawMsgs = await res.json();
-        setPrivateMessages(rawMsgs.map(processMessage));
+        setPrivateMessages(rawMsgs.map((msg) => {
+          const senderId = String(msg.senderId?._id || msg.senderId);
+          const receiverId = String(msg.receiverId?._id || msg.receiverId);
+          return { ...msg, text: decryptMessage(msg.text, senderId, receiverId) };
+        }));
       }
     } catch (e) {
       console.error('Error fetching private messages', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const fetchGroups = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/groups`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
-      if (res.ok) setGroups(await res.json());
+      if (res.ok) {
+        const data = await res.json();
+        setGroups(data);
+        if (socketRef.current) {
+          data.forEach(g => socketRef.current.emit('join_group_room', g._id));
+        }
+      }
     } catch (e) {
       console.error('Error fetching groups', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const fetchGroupMessages = useCallback(async (groupId) => {
+    if (!isLiveSession || !groupId) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/groups/${groupId}/messages`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) {
         const msgs = await res.json();
         setGroupMessages(prev => {
-          const filtered = prev.filter(m => m.groupId !== groupId);
+          const filtered = prev.filter(m => String(m.groupId) !== String(groupId));
           return [...filtered, ...msgs];
         });
       }
     } catch (e) {
       console.error('Error fetching group messages', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const createGroup = async (name, members) => {
     try {
@@ -176,10 +218,20 @@ export function AppProvider({ children }) {
     }
   };
 
-  const sendGroupMessage = (groupId, text) => {
+  const sendGroupMessage = (groupId, text, attachment = null, replyToId = null) => {
     if (socketRef.current) {
-        socketRef.current.emit('send_group_message', { groupId, text });
+      socketRef.current.emit('send_group_message', { groupId, text, attachment, replyToId });
     }
+  };
+
+  const editGroupMessage = (id, newText) => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('edit_group_message', { messageId: id, newText: newText.trim() });
+  };
+
+  const deleteGroupMessage = (id) => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('delete_group_message', id);
   };
 
   const leaveGroup = async (groupId) => {
@@ -219,37 +271,43 @@ export function AppProvider({ children }) {
   };
 
   const fetchSocieties = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/societies`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) setSocieties(await res.json());
     } catch (e) {
       console.error('Error fetching societies', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const fetchAnnouncements = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/societies/announcements`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) setSocietyAnnouncements(await res.json());
     } catch (e) {
       console.error('Error fetching announcements', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const fetchPosts = useCallback(async () => {
+    if (!isLiveSession) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/posts`, {
-        headers: { Authorization: `Bearer ${currentUser.token}` }
+        headers: authHeaders(),
+        credentials: 'include'
       });
       if (res.ok) setPosts(await res.json());
     } catch (e) {
       console.error('Error fetching posts', e);
     }
-  }, [currentUser?.token]);
+  }, [isLiveSession, authHeaders]);
 
   const createAnnouncement = async (societyId, title, text, isPinned = false) => {
     try {
@@ -330,104 +388,172 @@ export function AppProvider({ children }) {
     }
   };
 
+  const togglePostLike = async (postId) => {
+    if (!isLiveSession) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/posts/${postId}/like`, {
+        method: 'POST',
+        headers: authHeaders(),
+        credentials: 'include'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPosts(prev => prev.map(p => p.id === postId ? { ...p, likes: data.likes } : p));
+      } else {
+        showToast('Failed to update like', 'error');
+      }
+    } catch (e) {
+      console.error('Error toggling like', e);
+      showToast('Network error', 'error');
+    }
+  };
+
+  const addPostComment = async (postId, text) => {
+    if (!isLiveSession || !text.trim()) return false;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/posts/${postId}/comment`, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({ text: text.trim() })
+      });
+      if (res.ok) {
+        const newComment = await res.json();
+        setPosts(prev => prev.map(p => p.id === postId ? { ...p, comments: [...(p.comments || []), newComment] } : p));
+        return true;
+      }
+      showToast('Failed to post comment', 'error');
+      return false;
+    } catch (e) {
+      console.error('Error adding comment', e);
+      showToast('Network error', 'error');
+      return false;
+    }
+  };
+
   useEffect(() => {
-    if (currentUser?.token) {
-      fetchStudents();
-      fetchNotifications();
-      fetchGlobalMessages();
-      fetchPrivateMessages();
-      fetchSocieties();
-      fetchAnnouncements();
-      fetchPosts();
-      fetchGroups();
+    if (!isLiveSession) return;
 
-      socketRef.current = io(API_BASE_URL, {
-        auth: { token: currentUser.token },
-        transports: ['websocket', 'polling']
+    fetchStudents();
+    fetchNotifications();
+    fetchGlobalMessages();
+    fetchPrivateMessages();
+    fetchSocieties();
+    fetchAnnouncements();
+    fetchPosts();
+    fetchGroups();
+
+    socketRef.current = io(API_BASE_URL, {
+      auth: { token: currentUser.token },
+      withCredentials: true,
+      transports: ['websocket', 'polling']
+    });
+
+    socketRef.current.on('receive_global_message', (msg) => {
+      setGlobalMessages(prev => [...prev, msg]);
+    });
+
+    socketRef.current.on('update_global_message', (data) => {
+      setGlobalMessages(prev => prev.map(msg => 
+        msg.id === data.messageId 
+          ? { ...msg, text: data.newText, isEdited: data.isEdited }
+          : msg
+      ));
+    });
+
+    socketRef.current.on('message_deleted', (messageId) => {
+      setGlobalMessages(prev => prev.filter(msg => msg.id !== messageId));
+    });
+
+    socketRef.current.on('update_reactions', (data) => {
+      setGlobalMessages(prev => prev.map(msg => 
+        msg.id === data.messageId 
+          ? { ...msg, reactions: data.reactions }
+          : msg
+      ));
+    });
+
+    socketRef.current.on('online_users_update', (count) => {
+      setOnlineUsersCount(count);
+    });
+
+    socketRef.current.on('user_status_change', (data) => {
+      setStudents(prev => prev.map(std => 
+        std.id === data.userId ? { ...std, isOnline: data.isOnline } : std
+      ));
+    });
+
+    // Private message listeners
+    socketRef.current.on('receive_private_message', (msg) => {
+      setPrivateMessages(prev => {
+        const senderId = String(msg.senderId?._id || msg.senderId);
+        const receiverId = String(msg.receiverId?._id || msg.receiverId);
+        const decryptedMsg = { ...msg, text: decryptMessage(msg.text, senderId, receiverId) };
+        return [...prev, decryptedMsg];
       });
+    });
 
-      socketRef.current.on('receive_global_message', (msg) => {
-        setGlobalMessages(prev => [...prev, msg]);
-      });
-
-      socketRef.current.on('update_global_message', (data) => {
-        setGlobalMessages(prev => prev.map(msg => 
-          msg.id === data.messageId 
-            ? { ...msg, text: data.newText, isEdited: data.isEdited }
-            : msg
-        ));
-      });
-
-      socketRef.current.on('message_deleted', (messageId) => {
-        setGlobalMessages(prev => prev.filter(msg => msg.id !== messageId));
-      });
-
-      socketRef.current.on('update_reactions', (data) => {
-        setGlobalMessages(prev => prev.map(msg => 
-          msg.id === data.messageId 
-            ? { ...msg, reactions: data.reactions }
-            : msg
-        ));
-      });
-
-      socketRef.current.on('online_users_update', (count) => {
-        setOnlineUsersCount(count);
-      });
-
-      socketRef.current.on('user_status_change', (data) => {
-        setStudents(prev => prev.map(std => 
-          std.id === data.userId ? { ...std, isOnline: data.isOnline } : std
-        ));
-      });
-
-      // Private message listeners
-      socketRef.current.on('receive_private_message', (msg) => {
-        setPrivateMessages(prev => {
-          // Use senderId + receiverId directly for reliable E2EE decryption
+    socketRef.current.on('update_private_message', (data) => {
+      setPrivateMessages(prev => prev.map(msg => {
+        if (msg.id === data.messageId) {
           const senderId = String(msg.senderId?._id || msg.senderId);
           const receiverId = String(msg.receiverId?._id || msg.receiverId);
-          const decryptedMsg = { ...msg, text: decryptMessage(msg.text, senderId, receiverId) };
-          return [...prev, decryptedMsg];
-        });
-      });
+          return { ...msg, text: decryptMessage(data.newText, senderId, receiverId), isEdited: data.isEdited };
+        }
+        return msg;
+      }));
+    });
 
-      socketRef.current.on('update_private_message', (data) => {
-        setPrivateMessages(prev => prev.map(msg => {
-          if (msg.id === data.messageId) {
-            const senderId = String(msg.senderId?._id || msg.senderId);
-            const receiverId = String(msg.receiverId?._id || msg.receiverId);
-            return { ...msg, text: decryptMessage(data.newText, senderId, receiverId), isEdited: data.isEdited };
-          }
-          return msg;
-        }));
-      });
+    socketRef.current.on('private_message_deleted', (messageId) => {
+      setPrivateMessages(prev => prev.filter(msg => msg.id !== messageId));
+    });
 
-      socketRef.current.on('private_message_deleted', (messageId) => {
-        setPrivateMessages(prev => prev.filter(msg => msg.id !== messageId));
-      });
+    socketRef.current.on('private_messages_read', (readerId) => {
+      setPrivateMessages(prev => prev.map(msg => 
+        msg.conversationId === readerId && !msg.read
+          ? { ...msg, read: true }
+          : msg
+      ));
+    });
 
-      socketRef.current.on('private_messages_read', (readerId) => {
-        setPrivateMessages(prev => prev.map(msg => 
-          msg.conversationId === readerId && !msg.read
-            ? { ...msg, read: true }
-            : msg
-        ));
-      });
+    // Group message listeners
+    socketRef.current.on('receive_group_message', (msg) => {
+      setGroupMessages(prev => [...prev, msg]);
+    });
 
-      socketRef.current.on('receive_group_message', (msg) => {
-        setGroupMessages(prev => [...prev, msg]);
-      });
+    socketRef.current.on('update_group_message', (data) => {
+      setGroupMessages(prev => prev.map(msg =>
+        msg.id === data.messageId
+          ? { ...msg, text: data.newText, isEdited: data.isEdited }
+          : msg
+      ));
+    });
 
-      return () => {
-        if (socketRef.current) socketRef.current.disconnect();
-      };
-    }
-  }, [currentUser?.token, fetchStudents, fetchNotifications, fetchGlobalMessages, fetchPrivateMessages, fetchSocieties, fetchAnnouncements, fetchGroups]);
+    socketRef.current.on('group_message_deleted', (data) => {
+      setGroupMessages(prev => prev.filter(msg => msg.id !== data.messageId));
+    });
+
+    return () => {
+      if (socketRef.current) socketRef.current.disconnect();
+      socketRef.current = null;
+    };
+  }, [
+    isLiveSession,
+    currentUser?.token,
+    fetchStudents,
+    fetchNotifications,
+    fetchGlobalMessages,
+    fetchPrivateMessages,
+    fetchSocieties,
+    fetchAnnouncements,
+    fetchPosts,
+    fetchGroups
+  ]);
 
   const requestOtp = async (email, type = 'register') => {
     try {
-      const emailRegex = /^[a-zA-Z]+\.[a-zA-Z]+[a-zA-Z]+[0-9]+@indoreinstitute\.com$/;
-      if (!emailRegex.test(email)) {
+      const normalized = email.trim().toLowerCase();
+      if (!COLLEGE_EMAIL_REGEX.test(normalized)) {
         showToast('Please use your @indoreinstitute.com email.', 'error');
         return false;
       }
@@ -435,7 +561,8 @@ export function AppProvider({ children }) {
       const response = await fetch(`${API_BASE_URL}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, type }),
+        credentials: 'include',
+        body: JSON.stringify({ email: normalized, type }),
       });
 
       const data = await response.json();
@@ -455,17 +582,18 @@ export function AppProvider({ children }) {
 
   const handleRegister = async (name, email, password, otp) => {
     try {
-      const emailRegex = /^[a-zA-Z]+\.[a-zA-Z]+[a-zA-Z]+[0-9]+@indoreinstitute\.com$/;
-      if (!emailRegex.test(email)) {
+      const normalized = email.trim().toLowerCase();
+      if (!COLLEGE_EMAIL_REGEX.test(normalized)) {
         showToast('Please use your @indoreinstitute.com email.', 'error');
         return false;
       }
 
-      const collegeId = email.split('@')[0].toUpperCase();
+      const collegeId = normalized.split('@')[0].toUpperCase();
       const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, collegeId, password, otp }),
+        credentials: 'include',
+        body: JSON.stringify({ name: name.trim(), email: normalized, collegeId, password, otp: otp.trim() }),
       });
       const data = await response.json();
       
@@ -489,7 +617,8 @@ export function AppProvider({ children }) {
       const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, newPassword }),
+        credentials: 'include',
+        body: JSON.stringify({ email: email.trim().toLowerCase(), otp: otp.trim(), newPassword }),
       });
       const data = await response.json();
       
@@ -509,7 +638,7 @@ export function AppProvider({ children }) {
 
   const handleLogin = async (emailOrId, password) => {
     if (!emailOrId.trim() || !password.trim()) {
-      showToast('Please enter your email and password.', 'error');
+      showToast('Please enter your email or college ID and password.', 'error');
       return false;
     }
     
@@ -517,7 +646,8 @@ export function AppProvider({ children }) {
       const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emailOrId, password }),
+        credentials: 'include',
+        body: JSON.stringify({ emailOrId: emailOrId.trim(), password }),
       });
       const data = await response.json();
       
@@ -527,6 +657,7 @@ export function AppProvider({ children }) {
       }
       
       setCurrentUser({ ...data, id: data._id });
+      setActiveTab('dashboard');
       showToast(`Welcome back, ${data.name}! 👋`, 'success');
       return true;
     } catch (error) {
@@ -536,9 +667,33 @@ export function AppProvider({ children }) {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      if (isLiveSession) {
+        await fetch(`${API_BASE_URL}/api/auth/logout`, {
+          method: 'POST',
+          credentials: 'include'
+        });
+      }
+    } catch (e) {
+      console.error('Logout request failed:', e);
+    }
+    if (socketRef.current) {
+      socketRef.current.disconnect();
+      socketRef.current = null;
+    }
     setCurrentUser(null);
-    setActiveTab('chat');
+    setStudents([]);
+    setSocieties([]);
+    setSocietyAnnouncements([]);
+    setGlobalMessages([]);
+    setPrivateMessages([]);
+    setGroups([]);
+    setGroupMessages([]);
+    setPosts([]);
+    setNotifications([]);
+    setOnlineUsersCount(0);
+    setActiveTab('dashboard');
     showToast('Logged out successfully.', 'success');
   };
 
@@ -576,7 +731,7 @@ export function AppProvider({ children }) {
   const sendGlobalMessage = (text, attachment = null, replyToId = null) => {
     if ((!text.trim() && !attachment) || !currentUser || !socketRef.current) return;
 
-    // Strict Guideline: Rate Limiting for Global Messages (Max 5 per minute)
+    // Rate Limiting for Global Messages (Max 10 per minute)
     const now = Date.now();
     const recentMessages = globalMessageHistory.filter(time => now - time < 60000);
     if (recentMessages.length >= 10) {
@@ -618,7 +773,7 @@ export function AppProvider({ children }) {
 
     setStudents(prev => prev.map(std => {
       if (std.id !== id) return std;
-      if (std.connectionStatus === 'not_connected') return { ...std, connectionStatus: 'pending' };
+      if (std.connectionStatus === 'not_connected') return { ...std, connectionStatus: 'pending_sent' };
       return std;
     }));
 
@@ -714,9 +869,86 @@ export function AppProvider({ children }) {
     }
   };
 
-  const updateProfile = (updatedProfile) => {
-    setCurrentUser(prev => ({ ...prev, ...updatedProfile }));
-    showToast('Profile updated successfully!', 'success');
+  const updateProfile = async (updatedProfile) => {
+    if (currentUser?.isDummy) {
+      setCurrentUser(prev => ({ ...prev, ...updatedProfile }));
+      showToast('Profile updated (sandbox mode)!', 'success');
+      return true;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify(updatedProfile)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Failed to update profile', 'error');
+        return false;
+      }
+      setCurrentUser(prev => ({ ...prev, ...data, id: data._id, token: prev.token }));
+      showToast('Profile updated successfully!', 'success');
+      return true;
+    } catch (e) {
+      console.error('Error updating profile:', e);
+      showToast('Network error while updating profile', 'error');
+      return false;
+    }
+  };
+
+  const updateSettings = async (settings) => {
+    if (currentUser?.isDummy) {
+      setCurrentUser(prev => ({ ...prev, settings }));
+      showToast('Settings saved (sandbox mode)!', 'success');
+      return true;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/settings`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify(settings)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Failed to save settings', 'error');
+        return false;
+      }
+      setCurrentUser(prev => ({ ...prev, settings: data.settings }));
+      showToast('Settings saved successfully!', 'success');
+      return true;
+    } catch (e) {
+      console.error('Error saving settings:', e);
+      showToast('Network error while saving settings', 'error');
+      return false;
+    }
+  };
+
+  const updatePassword = async (currentPassword, newPassword) => {
+    if (currentUser?.isDummy) {
+      showToast('Password change disabled in sandbox mode.', 'error');
+      return false;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/password`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Failed to update password', 'error');
+        return false;
+      }
+      showToast('Password updated successfully!', 'success');
+      return true;
+    } catch (e) {
+      console.error('Error updating password:', e);
+      showToast('Network error while updating password', 'error');
+      return false;
+    }
   };
 
   const completeOnboarding = async (onboardingData) => {
@@ -761,20 +993,30 @@ export function AppProvider({ children }) {
     }
   };
 
-  const markNotificationsAsRead = () => {
+  const markNotificationsAsRead = async () => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    if (!isLiveSession) return;
+    try {
+      await fetch(`${API_BASE_URL}/api/users/notifications/read`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        credentials: 'include'
+      });
+    } catch (e) {
+      console.error('Error marking notifications read', e);
+    }
   };
 
   const sendPrivateMessage = (receiverId, text, attachment = null, replyToId = null) => {
     if ((!text.trim() && !attachment) || !currentUser || !socketRef.current) return;
 
     if (currentUser.blockedUsers?.includes(receiverId)) {
-        showToast("You cannot send messages to a blocked user.", "error");
-        return;
+      showToast("You cannot send messages to a blocked user.", "error");
+      return;
     }
 
-    const encryptedText = encryptMessage(text.trim(), currentUser.id, receiverId);
-    socketRef.current.emit('send_private_message', { receiverId, text: encryptedText });
+    const encryptedText = text.trim() ? encryptMessage(text.trim(), currentUser.id, receiverId) : '';
+    socketRef.current.emit('send_private_message', { receiverId, text: encryptedText, attachment, replyToId });
   };
 
   const editPrivateMessage = (id, newText) => {
@@ -913,13 +1155,18 @@ export function AppProvider({ children }) {
         posts,
         setPosts,
         createPost,
+        togglePostLike,
+        addPostComment,
         groups,
         groupMessages,
         createGroup,
         sendGroupMessage,
+        editGroupMessage,
+        deleteGroupMessage,
         fetchGroupMessages,
         leaveGroup,
         deleteGroup,
+        uploadImage,
         unreadPrivateCount,
         toast,
         showToast,
@@ -939,6 +1186,8 @@ export function AppProvider({ children }) {
         rejectConnectRequest,
         toggleSocietyJoin,
         updateProfile,
+        updateSettings,
+        updatePassword,
         completeOnboarding,
         markNotificationsAsRead,
         sendPrivateMessage,

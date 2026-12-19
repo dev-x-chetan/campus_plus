@@ -22,10 +22,10 @@ export default function PrivacyPolicyView() {
               <Lock className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-zinc-900 mb-2">1. End-to-End Encryption (E2EE)</h2>
+              <h2 className="text-xl font-bold text-zinc-900 mb-2">1. Private Chat Privacy & Encryption</h2>
               <p className="text-zinc-600 leading-relaxed text-sm">
-                Your private messages on CampusPulse are encrypted on your device before they are sent over the network. 
-                This means that our database only stores cryptographic ciphertext. Neither our team, the admins, nor any unauthorized third-party can read the contents of your private chats.
+                Private messages are encrypted client-side before being saved to the database so message contents are not stored as plain text.
+                However, because CampusPulse currently uses symmetric conversation-key encryption without user-held private key pairs, this protects casual database inspection rather than full zero-knowledge end-to-end encryption. Avoid sharing highly sensitive secrets or passwords in chat.
               </p>
             </div>
           </div>

@@ -88,7 +88,26 @@ const userSchema = new mongoose.Schema({
     blockedUsers: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
-    }]
+    }],
+    reportedBy: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    }],
+    settings: {
+        messagePermission: {
+            type: String,
+            enum: ['connections', 'everyone', 'nobody'],
+            default: 'connections'
+        },
+        publicProfile: {
+            type: Boolean,
+            default: false
+        },
+        notificationsEnabled: {
+            type: Boolean,
+            default: true
+        }
+    }
 }, {
     timestamps: true
 });

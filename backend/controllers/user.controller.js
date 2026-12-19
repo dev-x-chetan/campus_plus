@@ -9,8 +9,9 @@ const getAllUsers = async (req, res) => {
     try {
         const currentUserId = req.user._id;
 
-        // Fetch all users except the current one
-        const users = await User.find({ _id: { $ne: currentUserId } }).select('-password');
+        // Fetch only non-sensitive fields except the current user
+        const users = await User.find({ _id: { $ne: currentUserId } })
+            .select('name anonUsername avatar branch year bio interests isOnline lastSeen isSuspended role');
         
         // Fetch all connections involving the current user
         const connections = await Connection.find({
@@ -20,33 +21,46 @@ const getAllUsers = async (req, res) => {
             ]
         });
 
-        // Map users and inject connectionStatus relative to the current user
+        // Map users and inject connectionStatus + privacy-safe fields relative to current user
         const usersWithStatus = users.map(user => {
-            const userObj = user.toObject();
-            
-            // Map MongoDB _id to id for frontend compatibility
-            userObj.id = userObj._id.toString();
-            
-            // Default status
-            userObj.connectionStatus = 'not_connected';
+            const id = user._id.toString();
 
             // Find if there's a connection between currentUserId and this user
             const connection = connections.find(c => 
-                c.requester.toString() === userObj.id || c.recipient.toString() === userObj.id
+                c.requester.toString() === id || c.recipient.toString() === id
             );
 
+            let connectionStatus = 'not_connected';
             if (connection) {
                 if (connection.status === 'connected') {
-                    userObj.connectionStatus = 'connected';
+                    connectionStatus = 'connected';
                 } else if (connection.status === 'pending') {
-                    // If current user is the requester, it's pending for them
-                    // If current user is recipient, we can still show pending or 'received_request'
-                    // For now, frontend just uses 'pending'
-                    userObj.connectionStatus = 'pending';
+                    connectionStatus = connection.requester.toString() === currentUserId.toString()
+                        ? 'pending_sent'
+                        : 'pending_received';
                 }
             }
 
-            return userObj;
+            const isConnected = connectionStatus === 'connected';
+            const isAdmin = user.role === 'admin';
+
+            // Never expose real identity of unconnected non-admin students, nor email/collegeId/reportCount/blockedUsers
+            return {
+                _id: id,
+                id,
+                name: (isConnected || isAdmin) ? user.name : user.anonUsername,
+                anonUsername: user.anonUsername || 'Anonymous',
+                avatar: (isConnected || isAdmin) ? user.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(user.anonUsername || id)}`,
+                branch: user.branch || 'Not specified',
+                year: user.year || 'Not specified',
+                bio: isConnected ? (user.bio || '') : '',
+                interests: isConnected ? (user.interests || []) : [],
+                isOnline: isConnected ? Boolean(user.isOnline) : false,
+                lastSeen: isConnected ? user.lastSeen : null,
+                isSuspended: Boolean(user.isSuspended),
+                role: user.role,
+                connectionStatus
+            };
         });
 
         res.json(usersWithStatus);
@@ -201,7 +215,7 @@ const blockUser = async (req, res) => {
         }
 
         const user = await User.findById(req.user._id);
-        if (!user.blockedUsers.includes(userIdToBlock)) {
+        if (!user.blockedUsers.some(id => id.toString() === String(userIdToBlock))) {
             user.blockedUsers.push(userIdToBlock);
             await user.save();
         }
@@ -228,10 +242,19 @@ const reportUser = async (req, res) => {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        // Increment report count
-        reportedUser.reportCount = (reportedUser.reportCount || 0) + 1;
+        if (reportedUser.role === 'admin') {
+            return res.status(400).json({ message: 'Cannot report an admin account' });
+        }
+
+        reportedUser.reportedBy = reportedUser.reportedBy || [];
+        if (reportedUser.reportedBy.some(id => id.toString() === req.user._id.toString())) {
+            return res.status(400).json({ message: 'You have already reported this user' });
+        }
+
+        reportedUser.reportedBy.push(req.user._id);
+        reportedUser.reportCount = reportedUser.reportedBy.length;
         
-        // Auto-suspend if 5 or more reports
+        // Auto-suspend if 5 or more UNIQUE users report this user
         if (reportedUser.reportCount >= 5) {
             reportedUser.isSuspended = true;
         }
@@ -249,12 +272,29 @@ const reportUser = async (req, res) => {
     }
 };
 
+// @desc    Mark all notifications as read
+// @route   PUT /api/users/notifications/read
+// @access  Private
+const markNotificationsRead = async (req, res) => {
+    try {
+        await Notification.updateMany(
+            { recipient: req.user._id, read: false },
+            { $set: { read: true } }
+        );
+        res.json({ message: 'Notifications marked as read' });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server error updating notifications' });
+    }
+};
+
 module.exports = {
     getAllUsers,
     sendConnectionRequest,
     acceptConnectionRequest,
     rejectConnectionRequest,
     getNotifications,
+    markNotificationsRead,
     blockUser,
     reportUser
 };

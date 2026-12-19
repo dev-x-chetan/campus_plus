@@ -1,17 +1,35 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../context/AppContext';
-import { Search, ChevronLeft, Calendar, Share2, MapPin, Users, ChevronDown } from 'lucide-react';
+import { Search, ChevronLeft, Share2, Users, ChevronDown, Pin } from 'lucide-react';
 
 const TABS = ['All Societies', 'Academic', 'Arts & Culture', 'Sports', 'Technology'];
 
+const getSocietyCategory = (name = '') => {
+  const lower = name.toLowerCase();
+  if (lower.includes('code') || lower.includes('coding') || lower.includes('tech') || lower.includes('robot') || lower.includes('ai') || lower.includes('ml') || lower.includes('cyber')) {
+    return 'TECHNOLOGY';
+  }
+  if (lower.includes('culture') || lower.includes('photo') || lower.includes('art') || lower.includes('dance') || lower.includes('sing') || lower.includes('music') || lower.includes('drama')) {
+    return 'ARTS & CULTURE';
+  }
+  if (lower.includes('sport') || lower.includes('esport') || lower.includes('e-sport')) {
+    return 'SPORTS';
+  }
+  return 'ACADEMIC';
+};
+
 export default function SocietyHub() {
-  const { currentUser, societies, toggleSocietyJoin, createAnnouncement } = useContext(AppContext);
+  const { currentUser, societies, societyAnnouncements, toggleSocietyJoin, createAnnouncement, createSociety, showToast } = useContext(AppContext);
   
   const [activeTab, setActiveTab] = useState('All Societies');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedSociety, setSelectedSociety] = useState(null);
+  const [selectedSocietyId, setSelectedSocietyId] = useState(null);
   const [detailTab, setDetailTab] = useState('About');
+
+  const selectedSociety = selectedSocietyId
+    ? societies.find(s => s.id === selectedSocietyId) || null
+    : null;
 
   // Announcement state
   const [annTitle, setAnnTitle] = useState('');
@@ -76,10 +94,22 @@ export default function SocietyHub() {
   });
 
   if (selectedSociety) {
+      const societyAnns = (societyAnnouncements || []).filter(a => a.societyId === selectedSociety.id);
+      const category = getSocietyCategory(selectedSociety.name);
+
+      const handleShare = async () => {
+        try {
+          await navigator.clipboard.writeText(`${selectedSociety.name} — ${selectedSociety.description} (${window.location.origin})`);
+          showToast('Society link copied to clipboard!', 'success');
+        } catch {
+          showToast('Could not copy link', 'error');
+        }
+      };
+
       return (
           <div className="flex flex-col h-full bg-zinc-50 overflow-y-auto md:pt-0 pt-[53px]">
               {/* Banner Area */}
-              <div className="relative h-64 md:h-80 w-full bg-zinc-800 flex-shrink-0">
+              <div className="relative h-64 md:h-72 w-full bg-zinc-800 flex-shrink-0">
                   <img 
                     src="https://images.unsplash.com/photo-1541339907198-e08756dedf3f?ixlib=rb-4.0.3&auto=format&fit=crop&w=1200&q=80" 
                     alt="Campus" 
@@ -88,7 +118,7 @@ export default function SocietyHub() {
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a] via-transparent to-transparent"></div>
                   
                   <button 
-                    onClick={() => setSelectedSociety(null)}
+                    onClick={() => { setSelectedSocietyId(null); setDetailTab('About'); }}
                     className="absolute top-4 left-4 md:top-6 md:left-6 flex items-center gap-2 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white px-4 py-2 rounded-full text-sm font-bold transition-colors"
                   >
                       <ChevronLeft className="w-4 h-4" />
@@ -104,18 +134,21 @@ export default function SocietyHub() {
                               {selectedSociety.icon}
                           </div>
                           <div className="mb-2">
-                              <span className="text-emerald-400 font-black tracking-widest text-xs uppercase mb-1 block">TECHNOLOGY</span>
+                              <span className="text-emerald-400 font-black tracking-widest text-xs uppercase mb-1 block">{category}</span>
                               <h1 className="text-3xl md:text-5xl font-black text-white tracking-tight mb-2 drop-shadow-md">
                                   {selectedSociety.name}
                               </h1>
-                              <p className="text-zinc-300 font-medium max-w-xl text-sm md:text-base leading-relaxed drop-shadow">
-                                  Empowering students through coding, hardware workshops, and tech entrepreneurship. Building the future of the digital quad.
+                              <p className="text-zinc-200 font-medium max-w-xl text-sm md:text-base leading-relaxed drop-shadow">
+                                  {selectedSociety.description}
                               </p>
                           </div>
                       </div>
                       
                       <div className="flex items-center gap-3 md:mb-2 bg-white/10 md:bg-transparent p-4 md:p-0 rounded-2xl backdrop-blur-md md:backdrop-blur-none">
-                          <button className="p-3 bg-white hover:bg-zinc-100 text-zinc-900 rounded-xl font-bold flex items-center gap-2 shadow-sm transition-colors border border-zinc-200">
+                          <button
+                            onClick={handleShare}
+                            className="p-3 bg-white hover:bg-zinc-100 text-zinc-900 rounded-xl font-bold flex items-center gap-2 shadow-sm transition-colors border border-zinc-200"
+                          >
                               <Share2 className="w-4 h-4" />
                               <span className="hidden md:inline">Share</span>
                           </button>
@@ -133,11 +166,15 @@ export default function SocietyHub() {
                   </div>
 
                   <div className="flex items-center gap-6 mt-8 border-b border-zinc-200 pb-px text-sm font-bold">
-                      {['About', 'Posts (42)', 'Events', 'Members'].map(tab => (
+                      {['About', `Announcements (${societyAnns.length})`].map(tab => (
                           <button 
                             key={tab}
-                            onClick={() => setDetailTab(tab)}
-                            className={`pb-4 border-b-2 transition-colors ${detailTab === tab ? 'border-emerald-500 text-zinc-950' : 'border-transparent text-zinc-500 hover:text-zinc-800'}`}
+                            onClick={() => setDetailTab(tab.startsWith('Announcements') ? 'Announcements' : tab)}
+                            className={`pb-4 border-b-2 transition-colors ${
+                              (detailTab === tab || (detailTab === 'Announcements' && tab.startsWith('Announcements')))
+                                ? 'border-emerald-500 text-zinc-950'
+                                : 'border-transparent text-zinc-500 hover:text-zinc-800'
+                            }`}
                           >
                               {tab}
                           </button>
@@ -149,23 +186,13 @@ export default function SocietyHub() {
               <div className="max-w-5xl mx-auto w-full px-6 md:px-12 py-8 grid grid-cols-1 md:grid-cols-3 gap-8 pb-20">
                   <div className="md:col-span-1 space-y-6">
                       <div className="bg-white rounded-3xl p-6 border border-zinc-200 shadow-sm">
-                          <h3 className="font-black text-xl text-zinc-950 mb-4">About Us</h3>
+                          <h3 className="font-black text-xl text-zinc-950 mb-4">About</h3>
                           <p className="text-[14px] text-zinc-600 leading-relaxed font-medium mb-4">
-                              The {selectedSociety.name} is the premier destination for students passionate about technology, software development, and digital entrepreneurship.
+                              {selectedSociety.description}
                           </p>
-                          <p className="text-[14px] text-zinc-600 leading-relaxed font-medium mb-6">
-                              We host weekly coding workshops, guest lectures from industry professionals, and our flagship annual hackathon. Whether you're a beginner or an experienced developer, you'll find a welcoming community here.
-                          </p>
-                          
-                          <div className="space-y-4">
-                              <div className="flex items-center gap-3 text-sm text-zinc-600 font-medium">
-                                  <div className="w-8 h-8 rounded-full bg-zinc-100 flex items-center justify-center"><Search className="w-4 h-4 text-zinc-500" /></div>
-                                  contact@{selectedSociety.name.replace(/\s+/g, '').toLowerCase()}.edu
-                              </div>
-                              <div className="flex items-center gap-3 text-sm text-zinc-600 font-medium">
-                                  <div className="w-8 h-8 rounded-full bg-zinc-100 flex items-center justify-center"><Search className="w-4 h-4 text-zinc-500" /></div>
-                                  {selectedSociety.name.replace(/\s+/g, '').toLowerCase()}.io
-                              </div>
+                          <div className="flex items-center gap-2 text-sm text-zinc-700 font-bold pt-4 border-t border-zinc-100">
+                              <Users className="w-4 h-4 text-emerald-600" />
+                              {selectedSociety.membersCount} Members
                           </div>
                       </div>
 
@@ -198,47 +225,28 @@ export default function SocietyHub() {
                       )}
                   </div>
 
-                  <div className="md:col-span-2 space-y-6">
-                      <div className="flex items-center justify-between mb-4">
-                          <h3 className="font-black text-xl text-zinc-950">Upcoming Events</h3>
-                          <button className="text-sm font-bold text-emerald-600 hover:text-emerald-700">View All →</button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                          {[1, 2].map(i => (
-                              <div key={i} className="bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden group">
-                                  <div className="h-40 bg-zinc-200 relative overflow-hidden">
-                                      <img src={`https://images.unsplash.com/photo-1544144433-d50aff500b91?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80`} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt="Event" />
-                                      <div className="absolute top-3 right-3 bg-white rounded-xl text-center overflow-hidden shadow-sm">
-                                          <div className="bg-rose-500 text-[9px] font-black text-white px-2 py-0.5 uppercase">OCT</div>
-                                          <div className="text-sm font-black text-zinc-900 py-1">{12 + i}</div>
-                                      </div>
-                                  </div>
-                                  <div className="p-5">
-                                      <span className="text-[10px] font-black tracking-widest text-emerald-600 uppercase mb-2 block">WORKSHOP</span>
-                                      <h4 className="font-black text-zinc-950 text-lg mb-2">Intro to React Native</h4>
-                                      <p className="text-xs text-zinc-500 font-medium mb-4 line-clamp-2">
-                                          Learn the basics of building cross-platform mobile applications using React Native and Expo.
-                                      </p>
-                                      
-                                      <div className="flex flex-col gap-2 mb-5">
-                                          <div className="flex items-center gap-2 text-[11px] text-zinc-500 font-medium">
-                                              <Calendar className="w-3.5 h-3.5 text-zinc-400" />
-                                              6:00 PM - 8:00 PM
-                                          </div>
-                                          <div className="flex items-center gap-2 text-[11px] text-zinc-500 font-medium">
-                                              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
-                                              Innovation Hub, Room 304
-                                          </div>
-                                      </div>
-
-                                      <button className="w-full py-2.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-900 font-bold rounded-xl text-sm transition-colors">
-                                          RSVP Now
-                                      </button>
-                                  </div>
-                              </div>
-                          ))}
-                      </div>
+                  <div className="md:col-span-2 space-y-4">
+                      <h3 className="font-black text-xl text-zinc-950">
+                        {detailTab === 'Announcements' ? 'All Announcements' : 'Recent Announcements'}
+                      </h3>
+                      {societyAnns.length === 0 ? (
+                        <div className="bg-white rounded-3xl border border-dashed border-zinc-200 p-10 text-center text-zinc-500 text-sm font-medium">
+                          No announcements posted for {selectedSociety.name} yet.
+                        </div>
+                      ) : (
+                        societyAnns.map(ann => (
+                          <div key={ann.id} className="bg-white rounded-3xl border border-zinc-200 p-6 shadow-sm space-y-2">
+                            <div className="flex items-start justify-between gap-3">
+                              <h4 className="font-black text-zinc-950 text-base flex items-center gap-2">
+                                {ann.isPinned && <Pin className="w-4 h-4 text-emerald-600 shrink-0" />}
+                                {ann.title}
+                              </h4>
+                              <span className="text-xs font-semibold text-zinc-400 whitespace-nowrap">{ann.date}</span>
+                            </div>
+                            <p className="text-sm text-zinc-600 font-medium leading-relaxed whitespace-pre-wrap">{ann.text}</p>
+                          </div>
+                        ))
+                      )}
                   </div>
               </div>
           </div>
@@ -371,7 +379,7 @@ export default function SocietyHub() {
                           {society.icon}
                       </div>
                       <span className="text-[10px] font-black tracking-widest text-zinc-400 uppercase bg-zinc-50 px-2.5 py-1 rounded-full border border-zinc-100">
-                          {society.id.includes('coding') || society.id.includes('robot') || society.id.includes('ml') || society.id.includes('cyber') ? 'TECHNOLOGY' : society.id.includes('photo') || society.id.includes('cult') ? 'ARTS' : 'ACADEMIC'}
+                          {getSocietyCategory(society.name)}
                       </span>
                   </div>
 
@@ -387,7 +395,7 @@ export default function SocietyHub() {
 
                   <div className="flex items-center gap-3 mt-4 pt-4 border-t border-zinc-100">
                       <button 
-                        onClick={() => setSelectedSociety(society)}
+                        onClick={() => setSelectedSocietyId(society.id)}
                         className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-white text-zinc-600 border border-zinc-200 hover:bg-zinc-50 hover:text-zinc-900 transition-colors"
                       >
                           View Society

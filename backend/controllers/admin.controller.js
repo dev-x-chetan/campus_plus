@@ -33,7 +33,10 @@ const toggleSuspendUser = async (req, res) => {
         user.isSuspended = !user.isSuspended;
         await user.save();
 
-        res.json({ message: `User ${user.isSuspended ? 'suspended' : 'unsuspended'} successfully`, user });
+        const safeUser = user.toObject();
+        delete safeUser.password;
+
+        res.json({ message: `User ${user.isSuspended ? 'suspended' : 'unsuspended'} successfully`, user: safeUser });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Server error' });

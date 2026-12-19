@@ -3,9 +3,11 @@ import { AppContext } from '../context/AppContext';
 import { Users, Building2, Tag, MessageSquare, Camera } from 'lucide-react';
 
 export default function ProfileView() {
-  const { currentUser, updateProfile, students, societies, globalMessages } = useContext(AppContext);
+  const { currentUser, updateProfile, uploadImage, showToast, students, societies, globalMessages } = useContext(AppContext);
 
   const [editMode, setEditMode] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({
     name: currentUser.name || '',
     bio: currentUser.bio || '',
@@ -22,28 +24,36 @@ export default function ProfileView() {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleAvatarChange = (e) => {
+  const handleAvatarChange = async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      // Basic check for file size (e.g. max 2MB) so localStorage doesn't crash
-      if (file.size > 2 * 1024 * 1024) {
-        alert("Image is too large. Please select an image under 2MB.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, avatar: reader.result }));
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    e.target.value = '';
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file.', 'error');
+      return;
     }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Image must be under 5MB.', 'error');
+      return;
+    }
+    setIsUploadingAvatar(true);
+    const url = await uploadImage(file);
+    if (url) {
+      setFormData(prev => ({ ...prev, avatar: url }));
+    }
+    setIsUploadingAvatar(false);
   };
 
-  const handleSave = () => {
-    updateProfile(formData); 
-    setEditMode(false);
-
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
+  const handleSave = async () => {
+    if (isUploadingAvatar || isSaving) return;
+    setIsSaving(true);
+    const ok = await updateProfile(formData);
+    setIsSaving(false);
+    if (ok) {
+      setEditMode(false);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
+    }
   };
 
   const handleCancel = () => {
@@ -245,14 +255,14 @@ export default function ProfileView() {
             <div>
               <label className="block text-[13px] font-bold text-zinc-600 mb-2">
                 Anonymous Username{' '}
-                <span className="text-amber-600/70">(shown to non-connected users)</span>
+                <span className="text-amber-600/70">(auto-generated, fixed)</span>
               </label>
               <input
                 name="anonUsername"
                 value={formData.anonUsername}
-                onChange={handleChange}
-                placeholder="e.g. SilentPioneer_42"
-                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-[15px] font-medium text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all shadow-inner"
+                readOnly
+                disabled
+                className="w-full bg-zinc-100 border border-zinc-200 rounded-xl px-4 py-3 text-[15px] font-medium text-zinc-500 cursor-not-allowed"
               />
             </div>
 
@@ -292,9 +302,10 @@ export default function ProfileView() {
             <div className="flex gap-3 pt-6">
               <button
                 onClick={handleSave}
-                className="flex-1 py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[15px] font-bold transition-all shadow-md hover:shadow-lg hover:-translate-y-0.5"
+                disabled={isUploadingAvatar || isSaving}
+                className="flex-1 py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[15px] font-bold transition-all shadow-md hover:shadow-lg hover:-translate-y-0.5"
               >
-                Save Changes
+                {isUploadingAvatar ? 'Uploading Avatar...' : isSaving ? 'Saving...' : 'Save Changes'}
               </button>
               <button
                 onClick={handleCancel}

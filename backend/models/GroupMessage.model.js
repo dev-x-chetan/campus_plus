@@ -15,6 +15,19 @@ const groupMessageSchema = new mongoose.Schema({
         type: String,
         trim: true
     },
+    attachment: {
+        type: Object,
+        default: null
+    },
+    replyToId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'GroupMessage',
+        default: null
+    },
+    isEdited: {
+        type: Boolean,
+        default: false
+    },
     readBy: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'

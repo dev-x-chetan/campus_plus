@@ -10,11 +10,18 @@ exports.createGroup = async (req, res) => {
             return res.status(400).json({ message: 'Name and members are required' });
         }
 
-        // Add creator to members if not already included
-        const groupMembers = [...new Set([...members, req.user._id.toString()])];
+        // Validate members are real users & deduplicate
+        const uniqueIds = [...new Set(members.map(m => String(m)))];
+        const validUsers = await User.find({ _id: { $in: uniqueIds } }).select('_id');
+        const validMemberIds = validUsers.map(u => u._id.toString());
+        const groupMembers = [...new Set([...validMemberIds, req.user._id.toString()])];
+
+        if (groupMembers.length < 2) {
+            return res.status(400).json({ message: 'Please select at least one valid member' });
+        }
 
         const newGroup = await GroupChat.create({
-            name,
+            name: name.trim(),
             createdBy: req.user._id,
             admins: [req.user._id],
             members: groupMembers
@@ -49,15 +56,29 @@ exports.getGroupMessages = async (req, res) => {
             return res.status(404).json({ message: 'Group not found' });
         }
 
-        if (!group.members.includes(req.user._id)) {
+        if (!group.members.some(m => m.toString() === req.user._id.toString())) {
             return res.status(403).json({ message: 'Not a member of this group' });
         }
 
         const messages = await GroupMessage.find({ groupId })
             .sort({ createdAt: 1 })
-            .limit(100);
+            .limit(100)
+            .populate('senderId', 'name anonUsername avatar')
+            .lean();
 
-        res.status(200).json(messages);
+        const formatted = messages.map(msg => ({
+            id: msg._id.toString(),
+            groupId: msg.groupId.toString(),
+            senderId: msg.senderId ? msg.senderId._id.toString() : null,
+            senderInfo: msg.senderId || { name: 'Deleted User', anonUsername: 'deleted', avatar: '' },
+            text: msg.text || '',
+            attachment: msg.attachment || null,
+            replyToId: msg.replyToId ? msg.replyToId.toString() : null,
+            isEdited: Boolean(msg.isEdited),
+            timestamp: new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }));
+
+        res.status(200).json(formatted);
     } catch (error) {
         console.error('Fetch group messages error:', error);
         res.status(500).json({ message: 'Error fetching group messages' });
@@ -70,15 +91,24 @@ exports.leaveGroup = async (req, res) => {
         const group = await GroupChat.findById(groupId);
         
         if (!group) return res.status(404).json({ message: 'Group not found' });
+        if (!group.members.some(m => m.toString() === req.user._id.toString())) {
+            return res.status(403).json({ message: 'You are not a member of this group' });
+        }
         
-        // Remove user from members
+        // Remove user from both members and admins
         group.members = group.members.filter(m => m.toString() !== req.user._id.toString());
+        group.admins = group.admins.filter(a => a.toString() !== req.user._id.toString());
         
         if (group.members.length === 0) {
             // Delete group if no members left
             await GroupChat.findByIdAndDelete(groupId);
             await GroupMessage.deleteMany({ groupId });
             return res.status(200).json({ message: 'Group deleted as it has no members left', deleted: true });
+        }
+
+        // Reassign admin if no admins remain
+        if (group.admins.length === 0) {
+            group.admins.push(group.members[0]);
         }
         
         await group.save();
@@ -96,7 +126,9 @@ exports.deleteGroup = async (req, res) => {
         
         if (!group) return res.status(404).json({ message: 'Group not found' });
         
-        if (group.createdBy.toString() !== req.user._id.toString() && !group.admins.includes(req.user._id)) {
+        const isAdmin = group.createdBy.toString() === req.user._id.toString() ||
+            group.admins.some(a => a.toString() === req.user._id.toString());
+        if (!isAdmin) {
             return res.status(403).json({ message: 'Only admins can delete the group' });
         }
         

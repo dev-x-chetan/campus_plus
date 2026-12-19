@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
+import { COLLEGE_EMAIL_REGEX } from '../config';
 import { X, Mail, Lock, User, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 
 export default function AuthModal({ isOpen, onClose, isPWA }) {
@@ -35,8 +36,7 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
 
   const handleSendOtp = async () => {
     if (!registerEmail) return;
-    const emailRegex = /^[a-zA-Z]+\.[a-zA-Z]+[a-zA-Z]+[0-9]+@indoreinstitute\.com$/;
-    if (!emailRegex.test(registerEmail)) {
+    if (!COLLEGE_EMAIL_REGEX.test(registerEmail.trim())) {
       showToast("Please use your @indoreinstitute.com email.", 'error');
       return;
     }
@@ -44,7 +44,6 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
     if (success) {
       setIsOtpSent(true);
       setOtpCountdown(30);
-      showToast(`OTP sent to ${registerEmail}!`, 'info');
     }
   };
 
@@ -59,8 +58,7 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
   const handleResetSubmit = async (e) => {
     e.preventDefault();
     if (!isOtpSent) {
-      const emailRegex = /^[a-zA-Z]+\.[a-zA-Z]+[a-zA-Z]+[0-9]+@indoreinstitute\.com$/;
-      if (!emailRegex.test(loginEmail)) {
+      if (!COLLEGE_EMAIL_REGEX.test(loginEmail.trim())) {
         showToast("Please use your @indoreinstitute.com email.", 'error');
         return;
       }
@@ -68,7 +66,6 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
       if (success) {
         setIsOtpSent(true);
         setOtpCountdown(30);
-        showToast(`OTP sent to ${loginEmail}!`, 'info');
       }
       return;
     }
@@ -94,9 +91,8 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
-    const emailRegex = /^[a-zA-Z]+\.[a-zA-Z]+[a-zA-Z]+[0-9]+@indoreinstitute\.com$/;
-    if (!emailRegex.test(loginEmail)) {
-      showToast("Please use your @indoreinstitute.com email.", 'error');
+    if (!loginEmail.trim()) {
+      showToast("Please enter your college email or ID.", 'error');
       return;
     }
     const success = await handleLogin(loginEmail, loginPassword);
@@ -107,8 +103,16 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    if (isOtpSent && !otpCode) {
+    if (!isOtpSent) {
+      showToast("Please click 'Send OTP' and verify your email first.", 'error');
+      return;
+    }
+    if (!otpCode.trim()) {
       showToast("Please enter the OTP.", 'error');
+      return;
+    }
+    if (registerPassword.length < 6) {
+      showToast("Password must be at least 6 characters.", 'error');
       return;
     }
     const success = await handleRegister(registerName, registerEmail, registerPassword, otpCode);
@@ -212,7 +216,7 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
               style={{ transitionDelay: isLogin ? '200ms' : '0ms' }}
             >
               <input
-                type="email"
+                type={isForgotPassword ? "email" : "text"}
                 name="email"
                 id="login_email"
                 className="block py-3 px-0 w-full text-base text-zinc-900 bg-transparent border-0 border-b-2 border-zinc-200 appearance-none focus:outline-none focus:ring-0 focus:border-emerald-600 peer placeholder-transparent transition-colors"
@@ -225,7 +229,7 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
                 htmlFor="login_email"
                 className="absolute left-0 top-3 text-zinc-500 text-sm duration-300 transform -translate-y-6 scale-75 origin-[0] peer-placeholder-shown:scale-100 peer-placeholder-shown:translate-y-0 peer-focus:scale-75 peer-focus:-translate-y-6 peer-focus:text-emerald-600 font-medium"
               >
-                College Email
+                {isForgotPassword ? "College Email" : "College Email or ID"}
               </label>
               <Mail className="absolute right-0 top-3 w-5 h-5 text-zinc-400 peer-focus:text-emerald-600 transition-colors" />
             </div>
@@ -297,13 +301,7 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
               }`}
               style={{ transitionDelay: isLogin ? '400ms' : '0ms' }}
             >
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  className="rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer" 
-                />
-                <span className="text-sm text-zinc-500 font-medium hover:text-zinc-700 transition-colors">Remember me</span>
-              </label>
+              <span className="text-xs text-zinc-400 font-medium">30-day secure session</span>
               {!isForgotPassword && (
                 <button 
                   type="button" 
@@ -464,6 +462,7 @@ export default function AuthModal({ isOpen, onClose, isPWA }) {
                 placeholder=" "
                 value={registerPassword}
                 onChange={(e) => setRegisterPassword(e.target.value)}
+                minLength={6}
                 required
               />
               <label

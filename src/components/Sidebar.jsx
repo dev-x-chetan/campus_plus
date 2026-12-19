@@ -31,6 +31,21 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Settings', icon: <SettingsIcon className="w-5 h-5" /> },
 ];
 
+const formatNotificationTime = (timeValue) => {
+  if (!timeValue) return '';
+  const date = new Date(timeValue);
+  if (Number.isNaN(date.getTime())) return String(timeValue);
+  const diffMs = Date.now() - date.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString();
+};
+
 export default function Sidebar({ onLogout }) {
   const { currentUser, activeTab, setActiveTab, notifications, markNotificationsAsRead, unreadPrivateCount, deferredPrompt, installPWA, acceptConnectRequest, rejectConnectRequest, students } = useContext(AppContext);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -42,17 +57,10 @@ export default function Sidebar({ onLogout }) {
   }, [activeTab]);
 
   const displayNotifications = notifications.filter(n => {
-    if (n.type === 'connection_request' || (n.message && n.message.toLowerCase().includes('request'))) {
-      const sender = students?.find(s => 
-          s.id === n.senderId || 
-          s.id === n.relatedUserId || 
-          s.id === n.userId || 
-          s.id === n.fromUserId || 
-          (n.message && s.name && n.message.includes(s.name)) ||
-          (n.message && s.anonUsername && n.message.includes(s.anonUsername))
-      );
-      if (sender && sender.connectionStatus !== 'pending') {
-          return false; // Hide resolved requests!
+    if (n.type === 'connection_request') {
+      const sender = students?.find(s => s.id === n.senderId);
+      if (sender && sender.connectionStatus !== 'pending_received' && sender.connectionStatus !== 'pending') {
+        return false; // Hide resolved requests
       }
     }
     return true;
@@ -67,7 +75,7 @@ export default function Sidebar({ onLogout }) {
       }
   };
 
-  const MobileNavItems = NAV_ITEMS.filter(item => ['dashboard', 'chat', 'discover', 'societies', 'profile'].includes(item.id));
+  const MobileNavItems = NAV_ITEMS.filter(item => ['dashboard', 'chat', 'discover', 'messages', 'profile'].includes(item.id));
 
   return (
     <>
@@ -138,9 +146,15 @@ export default function Sidebar({ onLogout }) {
                   <div className="p-4 text-xs text-zinc-500 text-center font-medium">No notifications</div>
               ) : (
                   displayNotifications.map(n => (
-                      <div key={n.id} className="p-3 border-b border-zinc-100 last:border-0 flex flex-col gap-1 hover:bg-zinc-50">
+                      <div key={n.id} className="p-3 border-b border-zinc-100 last:border-0 flex flex-col gap-1.5 hover:bg-zinc-50">
                           <span className="text-sm font-medium text-zinc-800">{n.message}</span>
-                          <span className="text-[10px] text-zinc-500 font-medium">{n.time}</span>
+                          <span className="text-[10px] text-zinc-500 font-medium">{formatNotificationTime(n.time)}</span>
+                          {n.type === 'connection_request' && n.senderId && (
+                            <div className="flex gap-2 mt-1">
+                              <button onClick={() => acceptConnectRequest(n.senderId)} className="px-3 py-1 bg-emerald-500 text-white rounded-lg text-xs font-bold">Accept</button>
+                              <button onClick={() => rejectConnectRequest(n.senderId)} className="px-3 py-1 bg-rose-500 text-white rounded-lg text-xs font-bold">Reject</button>
+                            </div>
+                          )}
                       </div>
                   ))
               )}
@@ -184,15 +198,21 @@ export default function Sidebar({ onLogout }) {
 
         {/* Desktop Notifications Dropdown */}
         {showNotifications && (
-            <div className="absolute top-[80px] left-full ml-2 w-80 bg-white border border-zinc-200 rounded-2xl shadow-xl z-50 max-h-96 overflow-y-auto overflow-hidden">
-                <div className="p-4 border-b border-zinc-100 font-bold text-sm bg-zinc-50/50 text-zinc-950">Notifications</div>
+            <div className="absolute top-[80px] left-full ml-2 w-80 bg-white border border-zinc-200 rounded-2xl shadow-xl z-50 max-h-96 overflow-y-auto">
+                <div className="p-4 border-b border-zinc-100 font-bold text-sm bg-zinc-50/50 text-zinc-950 sticky top-0">Notifications</div>
                 {displayNotifications.length === 0 ? (
                     <div className="p-6 text-xs text-zinc-500 text-center font-medium">No notifications</div>
                 ) : (
                     displayNotifications.map(n => (
-                        <div key={n.id} className="p-4 border-b border-zinc-100 last:border-0 flex flex-col gap-1 hover:bg-zinc-50 cursor-pointer transition-colors">
+                        <div key={n.id} className="p-4 border-b border-zinc-100 last:border-0 flex flex-col gap-1.5 hover:bg-zinc-50 transition-colors">
                             <span className="text-sm font-medium text-zinc-800">{n.message}</span>
-                            <span className="text-[11px] text-zinc-400 font-semibold">{n.time}</span>
+                            <span className="text-[11px] text-zinc-400 font-semibold">{formatNotificationTime(n.time)}</span>
+                            {n.type === 'connection_request' && n.senderId && (
+                              <div className="flex gap-2 mt-1">
+                                <button onClick={() => acceptConnectRequest(n.senderId)} className="px-3 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold">Accept</button>
+                                <button onClick={() => rejectConnectRequest(n.senderId)} className="px-3 py-1 bg-rose-500 hover:bg-rose-600 text-white rounded-lg text-xs font-bold">Reject</button>
+                              </div>
+                            )}
                         </div>
                     ))
                 )}
