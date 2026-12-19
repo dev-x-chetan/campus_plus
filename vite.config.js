@@ -39,5 +39,5 @@ export default defineConfig({
       }
     })
   ],
-  base: process.env.GITHUB_ACTIONS ? '/login-page/' : '/',
+  base: process.env.GITHUB_ACTIONS ? '/campus_plus/' : '/',
 })
