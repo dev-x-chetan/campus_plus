@@ -28,6 +28,10 @@ export function AppProvider({ children }) {
       setDeferredPrompt(e);
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+
+    // Pre-warm Render backend immediately on app open to minimize cold-start delay
+    fetch(`${API_BASE_URL}/ping`, { method: 'GET' }).catch(() => {});
+
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   }, []);
   const [privateMessages, setPrivateMessages] = useState([]);
